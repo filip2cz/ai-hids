@@ -8,7 +8,7 @@
 
 AI-HIDS bude na pracovní stanici Windows 11 běžet na pozadí jako úloha Plánovače úloh. V nastaveném intervalu spustí lokální sběrnou komponentu, která vytvoří časově označený balíček `case.md`. Balíček obsahuje metadata stanice, seznam procesů, systémové služby, plánované úlohy a cílený výpis vybraných autorun/persistence míst registru. Strojově čitelná data budou uvnitř Markdownu ve formátu JSON; textový úvod dá Codexu kontext a pravidla analýzy.
 
-Analýzu provede lokálně nainstalovaný Codex CLI (`codex exec`). Codex CLI běží na stanici a komunikuje přímo se službami OpenAI; model není lokální/offline. AI-HIDS neprovozuje vlastní backend ani jiný server. Při konfiguraci se uživateli jasně zobrazí, že obsah `case.md` bude odeslán OpenAI. Po schválení může analýza běžet automaticky podle plánu. Codex vrátí strukturované nálezy a lidsky čitelný souhrn. Každý nález je hypotéza pro ověření, nikoliv automatický verdikt.
+Analýzu provede Codex CLI (`codex exec`), který instaluje instalační balíček AI-HIDS do vlastního aplikačního adresáře. Uživatel nemusí Codex instalovat globálně ani samostatně. Codex běží na stanici a komunikuje přímo se službami OpenAI; model není lokální/offline. AI-HIDS neprovozuje vlastní backend ani jiný server. Při konfiguraci se uživateli jasně zobrazí, že obsah `case.md` bude odeslán OpenAI. Po schválení může analýza běžet automaticky podle plánu. Codex vrátí strukturované nálezy a lidsky čitelný souhrn. Každý nález je hypotéza pro ověření, nikoliv automatický verdikt.
 
 ## 2. Cíle a ne-cíle
 
@@ -37,14 +37,14 @@ Použít Windows Task Scheduler, ne vlastní trvale běžící službu. Sběrná
 
 Instalace vyžaduje správce, běžný sběr běží pod dedikovaným virtuálním účtem služby nebo `LOCAL SERVICE`, pokud ověření práv potvrdí potřebný rozsah. Pokud konkrétní Windows konfigurace vyžaduje širší přístup, instalátor nabídne samostatnou volbu pro úlohu `SYSTEM`; nebude ji nastavovat potichu. Sběr je pouze čtecí. Přístup k chráněným procesům může být omezen a tato skutečnost se uvede v manifestu.
 
-Analýza je samostatná naplánovaná úloha pod Windows účtem uživatele, který má nainstalovaný a přihlášený Codex CLI. Nespouštět Codex pod `SYSTEM` ani jiným servisním účtem: jeho přihlašovací profil je uživatelský a služební účet nemusí mít přístup k přihlášení Codexu. Úloha kontroluje frontu při přihlášení a poté v krátkém intervalu; pokud Codex není dostupný nebo autentizovaný, analýzu odloží a sběr pokračuje nezávisle. MVP počítá s jedním nakonfigurovaným uživatelem Codexu.
+Analýza je samostatná naplánovaná úloha pod Windows účtem nakonfigurovaného uživatele. CLI je instalováno aplikací AI-HIDS, ale přihlášení k OpenAI zůstává uživatelské; instalační balíček nepřebírá ani nesdílí přihlašovací tokeny. Nespouštět Codex pod `SYSTEM` ani jiným servisním účtem: jeho přihlašovací profil je uživatelský a služební účet nemusí mít přístup k přihlášení Codexu. Úloha kontroluje frontu při přihlášení a poté v krátkém intervalu; pokud Codex není dostupný nebo autentizovaný, analýzu odloží a sběr pokračuje nezávisle. MVP počítá s jedním nakonfigurovaným uživatelem.
 
 Komponenty:
 
-1. **Installer/configurator** – instaluje podepsané binární soubory, ACL adresářů, sběrnou a analytickou plánovanou úlohu, konfiguraci a odinstalaci.
+1. **Installer/configurator** – instaluje podepsané binární soubory, připravenou verzovanou distribuci Codex CLI do privátního aplikačního adresáře, ACL adresářů, sběrnou a analytickou plánovanou úlohu, konfiguraci a odinstalaci.
 2. **Collector** – krátce běžící proces s oddělenými moduly pro jednotlivé zdroje.
 3. **Snapshot writer** – validuje, rediguje, serializuje, počítá SHA-256 a atomicky zapisuje balíček.
-4. **Codex runner** – samostatný krok; validuje kompletní balíček, připraví prompt, spustí nainstalované `codex exec` a uloží validovaný výsledek do uživatelského adresáře analýz. Žádné přímé volání OpenAI API ani vlastní zprostředkující server.
+4. **Codex runner** – samostatný krok; validuje kompletní balíček, připraví prompt, spustí app-local `codex exec` a uloží validovaný výsledek do uživatelského adresáře analýz. Žádné přímé volání OpenAI API ani vlastní zprostředkující server.
 5. **Retention/health** – při úspěšném běhu maže jen prošlé balíčky podle konfigurace a zaznamená výsledek sběru.
 
 Sběr a AI analýza jsou oddělené úlohy. Model ani síťová chyba nesmí ovlivnit další naplánovaný sběr. Po jednorázovém potvrzení odesílání je doporučený režim automatické analýzy po každém úspěšném sběru; v případě nedostupného Codexu zůstává případ ve frontě.
@@ -153,10 +153,12 @@ Sběr je best-effort a nesmí měnit stav stanice. Zavést pevné limity, např�
 
 ### Požadavky a hranice připojení
 
-- Je nutné samostatně nainstalovat Codex CLI a přihlásit jej v účtu Windows, pod kterým poběží analytická úloha. AI-HIDS Codex neinstaluje, nevytváří ani nepřenáší přihlašovací údaje a nevolá OpenAI API přímo.
-- Použít jeho neinteraktivní příkaz `codex exec`, určený pro automatizované běhy. Sběrný program spouští binární soubor bez shellu (`ProcessStartInfo` s oddělenými argumenty), nastaví pracovní adresář na dočasný izolovaný adresář a hlídá timeout, exit kód i velikost výstupu.
+- Instalační balíček AI-HIDS dodává připravenou, verzovanou distribuci Codex CLI do `%ProgramFiles%\AI-HIDS\vendor\codex` (nebo ekvivalentního aplikačního adresáře) a jeho potřebný běhový základ. CLI se neinstaluje globálně a nevyžaduje samostatný zásah uživatele. Při první konfiguraci se uživatel přihlásí svým OpenAI účtem prostřednictvím podporovaného přihlašovacího toku Codexu. AI-HIDS přihlašovací údaje nevytváří ani nekopíruje a nevolá OpenAI API přímo.
+- Verzi Codex CLI pinovat a distribuovat s AI-HIDS; nepoužívat při instalaci `latest` ani automaticky přepisovat existující binárky. Před vydáním ověřit podporovanou Windows distribuci, požadavky na běhové prostředí a licenční podmínky redistribuce. OpenAI dokumentuje instalaci přes npm (`npm install -g @openai/codex`), nikoliv samostatný přenositelný ZIP. Proto se má npm balíček a nutný runtime stáhnout/připravit při sestavení AI-HIDS a přibalit do jeho instalačního balíčku. Tím instalace na stanici nevyžaduje připojení k npm registru ani jinému distribučnímu serveru.
+- Pokud někdy vznikne režim, který si Codex CLI stahuje až instalátor, musí být zdroj a síťový host explicitně zvoleny. Použití npm registru přidává externí distribuční endpoint; nesplňuje požadavek „pouze OpenAI“ pro instalační komunikaci. Preferovat proto předpřipravený instalační balíček.
+- Použít app-local neinteraktivní příkaz `codex exec`, určený pro automatizované běhy. Sběrný program spouští přesnou cestu k binárnímu souboru bez shellu (`ProcessStartInfo` s oddělenými argumenty), nastaví pracovní adresář na dočasný izolovaný adresář a hlídá timeout, exit kód i velikost výstupu.
 - Codex CLI bude potřebovat odchozí internetové připojení ke službám OpenAI pro modelovou analýzu. AI-HIDS neposlouchá na žádném portu a nevyžaduje vlastní server. Bez připojení nebo platného Codex přihlášení uloží stav `analysis_pending`/`analysis_failed`, ale sběr poběží dál.
-- Konkrétní způsob autentizace a případné limity/billing vyplývají z instalace Codexu a použitého OpenAI účtu. AI-HIDS nemá ukládat API klíč do konfigurace ani jej posílat jako argument procesu.
+- Konkrétní způsob autentizace a případné limity/billing vyplývají z Codexu a použitého OpenAI účtu. AI-HIDS nemá ukládat API klíč do konfigurace ani jej posílat jako argument procesu.
 - Výslovně odlišit lokální běh klienta od lokálního modelu: `case.md` se předává vzdálenému modelu OpenAI přes Codex.
 
 ### Bezpečný běh a předání vstupu
@@ -243,7 +245,6 @@ Konfigurační soubor `config.json` (ACL chráněný, schema-versioned):
   "analysis": {
     "enabled": false,
     "client": "codex-cli",
-    "executable": "codex",
     "upload_consent": false,
     "sandbox": "read-only"
   }
@@ -260,7 +261,8 @@ Návrh exit kódů: `0` úplný úspěch; `10` částečný sběr; `20` sběr se
 
 ## 10. Akceptační kritéria MVP
 
-- Instalace vytvoří plánovanou úlohu a po odinstalaci ji i související binárky odstraní, ale nikdy nemaže uživatelské soubory mimo kořen AI-HIDS.
+- Instalace nevyžaduje předchozí instalaci Codex CLI uživatelem, uloží jeho připravenou verzi do aplikačního adresáře a při startu ověří hash/verzi komponent.
+- Instalace vytvoří plánované úlohy a po odinstalaci odstraní dodanou komponentu Codex i binárky AI-HIDS, ale nikdy nemaže uživatelské přihlašovací údaje ani soubory mimo kořen AI-HIDS.
 - Běh vytvoří validní `case.md` a `manifest.json`; případné selhání jedné sekce je v souboru výslovně uvedeno.
 - Soubor obsahuje procesy, služby, plánované úlohy a pouze allowlist registry persistence.
 - U procesních a persistence souborů se zaznamená SHA-256/podpis, pokud se to podařilo; neúspěch není zamaskován.
@@ -274,7 +276,7 @@ Návrh exit kódů: `0` úplný úspěch; `10` částečný sběr; `20` sběr se
 ## 11. Etapy implementace
 
 1. **Sběr a formát** – Windows collector, konfigurovaný Task Scheduler, validace JSON/Markdown, manifest, ACL, logování.
-2. **Codex integrace** – `codex exec` runner, kontrola verze/přepínačů, read-only sandbox, JSON Schema, fronta při offline stavu.
+2. **Codex integrace** – přibalená verzovaná distribuce CLI a potřebného runtime, `codex exec` runner, kontrola verze/přepínačů, read-only sandbox, JSON Schema, fronta při offline stavu.
 3. **Redakce a přehled** – nastavení povolených polí, audit kopie odesílaného payloadu, UI pro souhlas a vysvětlení přenosu do OpenAI.
 4. **Historické porovnání/UI** – změnová detekce mezi snapshoty, tray aplikace, export reportu.
 
@@ -285,5 +287,6 @@ Návrh exit kódů: `0` úplný úspěch; `10` částečný sběr; `20` sběr se
 - `schtasks /query /xml` vypíše definice plánovaných úloh ve formátu XML; alternativní programová implementace může použít Task Scheduler API: [schtasks query](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/schtasks-query).
 - `reg export` exportuje obsah zadaného klíče a podklíčů, proto tento návrh místo plošného exportu používá explicitní allowlist a normalizovaný záznam: [reg export](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/reg-export).
 - OpenAI popisuje `codex exec` jako režim vhodný pro automatizované úlohy; CLI umí použít read-only sandbox, výstupní JSON Schema a zapsat finální odpověď do souboru: [Codex CLI cookbook: automatizované Codex běhy a strukturovaný výstup](https://developers.openai.com/cookbook/examples/codex/build_code_review_with_codex_sdk), [Codex `exec` v eval workflow](https://developers.openai.com/blog/eval-skills).
+- OpenAI ukazuje instalaci Codex CLI přes verzovaný npm balíček `@openai/codex`; návrh proto pinne verzi a připraví balíček do instalačního média místo instalace `latest` na stanici: [Iterative repair loops with Codex](https://developers.openai.com/cookbook/examples/codex/build_iterative_repair_loops_with_codex), [Codex Goals quickstart](https://developers.openai.com/cookbook/examples/codex/using_goals_in_codex).
 
 Tyto zdroje potvrzují platformní možnosti, nikoli úplnost detekce ani vhodnost sběru pro každou spravovanou organizaci. Konkrétní rozsah oprávnění, redakce a retence je nutné potvrdit při implementaci a provozu.

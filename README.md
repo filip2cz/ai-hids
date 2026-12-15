@@ -1,3 +1,5 @@
+# This is build in one prompt with AI. I believe it is unnecessarily complicated and I should use something easier, preferably one ps1 script.
+
 # AI-HIDS
 
 Read-only Windows 11 Host Intrusion Detection snapshot collector, integrity verifier, and local Codex CLI triage runner based on [DESIGN.md](DESIGN.md).

@@ -26,6 +26,7 @@ Whenever you modify code or add/remove features in this project, you **must**:
 | [Export-Services.ps1](Export-Services.ps1) | Exports all Windows services, kernel/FS drivers, and registry-only service templates to JSON. |
 | [Export-ScheduledTasks.ps1](Export-ScheduledTasks.ps1) | Exports all Windows Task Scheduler tasks, triggers (including WNF XML details), running instances, and `TaskCache` metadata to JSON. |
 | [Export-Registry.ps1](Export-Registry.ps1) | Streams the entire 64-bit Windows Registry (`HKLM`, `HKCU`, `HKU`, `HKCR`, `HKCC`) to JSON Lines (`.jsonl`). |
+| [Export-Processes.ps1](Export-Processes.ps1) | Exports all currently running Windows processes, owners/SIDs, hosted services, counters, and executable metadata to JSON. |
 | [AGENTS.md](AGENTS.md) | This developer/agent reference. |
 
 ## Shared Conventions & PowerShell 5.1 Engineering Rules
@@ -40,7 +41,7 @@ All PowerShell scripts in this repository follow these conventions:
   - Evaluating `if ($cond) { @() }` produces `AutomationNull`, which `ConvertTo-Json` serializes as `{}` instead of `[]`. Wrap with `@(if (...) { ... })` so empty collections always serialize as `[]`.
 - **Avoid `OrderedDictionary` integer-key indexing**: In `[ordered]@{ 1 = 'Label' }`, indexing with an `[int]` selects by positional index rather than key. Use standard `[hashtable]` or an array of hashtables (`$script:RegTypeFlags`).
 - **Enum & CIM serialization**: `ConvertTo-Json` serializes .NET enums as integers (`3`) rather than names (`"Ready"`). Convert enums explicitly with `.ToString()`. On ScheduledTasks CIM objects, `CimInstanceProperties` stores raw integers while PowerShell ETS (`$obj.PSObject.Properties[$name].Value`) provides typed enum names—except for newer unmapped values (e.g., `Compatibility = 6`) where ETS returns `$null`, so preserve the raw CIM value as fallback.
-- **Explicit `-Depth` on `ConvertTo-Json`**: PS 5.1 defaults to `-Depth 2`. Use `-Depth 5` (`Export-Services.ps1`) and `-Depth 10` (`Export-ScheduledTasks.ps1`).
+- **Explicit `-Depth` on `ConvertTo-Json`**: PS 5.1 defaults to `-Depth 2`. Use `-Depth 5` (`Export-Services.ps1`, `Export-Processes.ps1`) and `-Depth 10` (`Export-ScheduledTasks.ps1`).
 - **Idempotent `Add-Type`**: Check `if (-not ([System.Management.Automation.PSTypeName]'...').Type)` before calling `Add-Type` so scripts can be invoked multiple times within the same PowerShell session.
 
 ---
@@ -178,11 +179,82 @@ Exports `output\registry_<yyyyMMdd_HHmmss>.jsonl` (JSON Lines, one object per li
   {"Hive":"HKLM","Path":"HKEY_LOCAL_MACHINE\\SECURITY","AccessDenied":true,"Values":[]}
   ```
 
+### 4. `Export-Processes.ps1`
+
+Exports `output\processes_<yyyyMMdd_HHmmss>.json`.
+
+- **Data sources**:
+  - `Get-CimInstance -ClassName Win32_Process`: enumerates all processes with `ProcessId`, `ParentProcessId`, `Name`, `ExecutablePath`, `CommandLine`, `CreationDate`, `SessionId`, `Priority`, `ThreadCount`, `HandleCount`, memory/I/O counters, and `Invoke-CimMethod` calls for `GetOwner` and `GetOwnerSid`.
+  - `Get-Process` (attempting `-IncludeUserName` first with fallback to standard `Get-Process` when non-elevated): provides `ProcessName`, `PriorityClass`, `Responding`, `MainWindowTitle`, and fallback `UserName` / `Path`.
+  - `Get-CimInstance -ClassName Win32_Service -Filter 'ProcessId > 0'`: maps running Windows services onto their host processes (`HostedServices`).
+  - Deduplicated executable inspection (`$binaryCache` keyed case-insensitively by `ExecutablePath`): computes `FileSha256` (`FileShare.ReadWrite`), `Get-AuthenticodeSignature` (`SignatureStatus`, `SignerSubject`, `SignerThumbprint`), and `[System.Diagnostics.FileVersionInfo]::GetVersionInfo`.
+- **Key helpers**:
+  - `Get-OptionalProperty`, `Convert-HundredNsToSeconds` (converts `Win32_Process` 100-ns `KernelModeTime`/`UserModeTime` ticks to seconds).
+  - `Get-FileSha256`, `Get-BinaryMetadata`, `Get-ProcessOwnerInfo`, `Get-HostedServicesByPid`, `Get-NetProcessMap`, `New-ProcessRecord`.
+  - Note on `Win32_Process` memory counter units: `WorkingSetSize`, `PrivatePageCount`, `VirtualSize`, `ReadTransferCount`, and `WriteTransferCount` are in **bytes**, whereas `PeakWorkingSetSize` and `PageFileUsage` are in **kilobytes** (named `PeakWorkingSetKB` and `PageFileUsageKB` in the JSON output).
+  - `ParentActive` checks that the parent PID is still present and its `CreationDate <=` child's `CreationDate` to detect orphaned/PID-reused parent links.
+- **Output JSON shape**:
+  ```json
+  {
+    "ExportedAt": "ISO-8601",
+    "ComputerName": "HOSTNAME",
+    "TotalCount": 161,
+    "Processes": [
+      {
+        "ProcessId": 1188,
+        "ParentProcessId": 10108,
+        "ParentProcessName": "Code.exe",
+        "ParentActive": true,
+        "Name": "Code.exe",
+        "ProcessName": "Code",
+        "SessionId": 1,
+        "Owner": "HOST\\user",
+        "OwnerSid": "S-1-5-21-...",
+        "ExecutablePath": "C:\\...\\Code.exe",
+        "CommandLine": "...",
+        "CreationDate": "ISO-8601",
+        "Priority": 8,
+        "PriorityClass": "Normal",
+        "ThreadCount": 16,
+        "HandleCount": 329,
+        "WorkingSetBytes": 50692096,
+        "PeakWorkingSetKB": 57152,
+        "PrivatePageBytes": 12800000,
+        "VirtualSizeBytes": 2255364878336,
+        "PageFileUsageKB": 12500,
+        "PageFaults": 24196,
+        "KernelModeSeconds": 0.15625,
+        "UserModeSeconds": 0.1875,
+        "ReadOperationCount": 471,
+        "WriteOperationCount": 859,
+        "ReadTransferBytes": 1400291,
+        "WriteTransferBytes": 1490427,
+        "MainWindowTitle": null,
+        "Responding": true,
+        "HostedServices": ["..."],
+        "FileInfo": {
+          "FileExists": true,
+          "SizeBytes": 238353728,
+          "Sha256": "...",
+          "SignatureStatus": "Valid",
+          "SignerSubject": "...",
+          "SignerThumbprint": "...",
+          "CompanyName": "...",
+          "ProductName": "...",
+          "FileDescription": "...",
+          "FileVersion": "...",
+          "OriginalFilename": "..."
+        }
+      }
+    ]
+  }
+  ```
+
 ---
 
 ## Interactions & Verification Commands
 
-Currently the three collectors are independent producers targeting the shared `output/` folder and sharing identical CLI (`-OutputDir`), UTF-8 no-BOM encoding, and JSON/JSONL conventions. If future scripts (such as a unified orchestrator, diffing tool, or Python/AI analyzer) consume `output/` or call these collectors, any change to one script's parameters, filename pattern, or JSON schema requires testing **both** the collector and every downstream/orchestrating script.
+Currently the four collectors share the `output/` folder, `-OutputDir` CLI convention, UTF-8 no-BOM encoding, and JSON/JSONL conventions. In addition, `Export-Processes.ps1` and `Export-Services.ps1` both query `Win32_Service.ProcessId` so running services in `services_*.json` correlate directly with `HostedServices` in `processes_*.json`. If future scripts (such as a unified orchestrator, diffing tool, or Python/AI analyzer) consume `output/` or call these collectors, any change to one script's parameters, filename pattern, or JSON schema requires testing **both** the modified collector and every correlated/downstream script.
 
 Run these checks after modifying scripts (cleaning up `.\output` afterward if running locally for verification):
 
@@ -207,4 +279,10 @@ $ser = [System.Web.Script.Serialization.JavaScriptSerializer]::new()
 $ser.MaxJsonLength = [int]::MaxValue
 $sr = [System.IO.StreamReader]::new($regFile.FullName, [System.Text.UTF8Encoding]::new($false))
 try { while ($null -ne ($line = $sr.ReadLine())) { $null = $ser.DeserializeObject($line) } } finally { $sr.Dispose() }
+
+# 4. Test Export-Processes.ps1 (and verify HostedServices matches running services in Export-Services.ps1)
+.\Export-Processes.ps1
+$procFile = Get-ChildItem .\output\processes_*.json | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+$procJson = Get-Content -LiteralPath $procFile.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
+$procJson.TotalCount
 ```

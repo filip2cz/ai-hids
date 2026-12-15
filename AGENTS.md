@@ -30,6 +30,7 @@ Whenever you modify code or add/remove features in this project, you **must**:
 | [Export-Registry.ps1](Export-Registry.ps1) | Streams the entire 64-bit Windows Registry (`HKLM`, `HKCU`, `HKU`, `HKCR`, `HKCC`) to JSON Lines (`.jsonl`). |
 | [Export-Processes.ps1](Export-Processes.ps1) | Exports all currently running Windows processes, owners/SIDs, hosted services, counters, and executable metadata to JSON. |
 | [Invoke-CodexAnalysis.ps1](Invoke-CodexAnalysis.ps1) | Passes existing snapshot files in `output/` and `prompt.txt` to installed `codex exec` for AI malware analysis. |
+| [Invoke-HidsCollectionAndAnalysis.ps1](Invoke-HidsCollectionAndAnalysis.ps1) | Clears `output/`, runs all four exporters in sequence, validates that each expected snapshot exists, then starts `Invoke-CodexAnalysis.ps1`; intended for elevated Task Scheduler runs. |
 | [Show-AlertPopup.ps1](Show-AlertPopup.ps1) | Displays a cross-session system-wide popup dialog in all active user desktop sessions via `WTSSendMessage` (with `msg.exe *` fallback). |
 | [AGENTS.md](AGENTS.md) | This developer/agent reference. |
 
@@ -283,6 +284,20 @@ Displays a system-wide popup dialog across all active interactive Windows deskto
   - `SendToSession()` passes UTF-16 byte lengths (`Encoding.Unicode.GetByteCount`) and `bWait = false` with `MB_SYSTEMMODAL | MB_SETFOREGROUND | MB_TOPMOST` and severity icon flags so the dialog appears over the active desktop without blocking the caller.
   - Falls back to `msg.exe * /TIME:<TimeoutSeconds>` if `WTSSendMessage` reaches zero sessions.
 
+### 7. `Invoke-HidsCollectionAndAnalysis.ps1`
+
+Orchestrates a complete collection and analysis run for Task Scheduler.
+
+- Resolves the repository root from `$PSScriptRoot`, so the Task Scheduler working directory can be left blank.
+- Clears the contents of `<repo-root>\output\` while preserving the directory itself; refuses to clear `output` if it is a reparse point and removes nested reparse points without traversing their targets.
+- Runs `Export-Services.ps1`, `Export-ScheduledTasks.ps1`, `Export-Registry.ps1`, and `Export-Processes.ps1` sequentially with the same absolute `-OutputDir`.
+- Checks that exactly one non-empty file matching each expected export pattern exists before analysis.
+- Invokes `Invoke-CodexAnalysis.ps1` with absolute `-OutputDir` and `-PromptFile` paths. Any failure returns process exit code `1`; `-WhatIf` previews the overall operation without changing files or starting collectors/Codex.
+- Example Task Scheduler action (set the account to an Administrator and enable **Run with highest privileges**):
+  - Program: `powershell.exe`
+  - Arguments: `-NoProfile -ExecutionPolicy Bypass -File "C:\Users\admin\git\ai-hids\Invoke-HidsCollectionAndAnalysis.ps1"`
+  - Start in: leave blank; paths are resolved from the script location.
+
 ---
 
 ## Interactions & Verification Commands
@@ -291,6 +306,7 @@ All four collectors (`Export-Services.ps1`, `Export-ScheduledTasks.ps1`, `Export
 
 - `Export-Processes.ps1` and `Export-Services.ps1` both query `Win32_Service.ProcessId`, so running services in `services_*.json` correlate directly with `HostedServices` in `processes_*.json`.
 - `Invoke-CodexAnalysis.ps1` consumes all existing files in `output/` together with `prompt.txt`, and `prompt.txt` instructs Codex to invoke `Show-AlertPopup.ps1` (with `msg.exe *` fallback) if malware is found. Any change to `output/` file formats, `prompt.txt`, or `Show-AlertPopup.ps1` parameters requires verifying both the changed file and the analysis/alerting flow.
+- `Invoke-HidsCollectionAndAnalysis.ps1` clears `output/`, runs each collector in the order listed above, verifies the four resulting file patterns, then invokes `Invoke-CodexAnalysis.ps1`. Its `-WhatIf` switch is useful to confirm the resolved output path before registering the scheduled task.
 
 Run these checks after modifying scripts (cleaning up temporary test files in `.\output` afterward if running locally for verification):
 
@@ -328,4 +344,7 @@ $procJson.TotalCount
 
 # 6. Test Invoke-CodexAnalysis.ps1 CLI resolution, model/reasoning validation, and failure alerting (-WhatIf avoids live API run and modal popup)
 .\Invoke-CodexAnalysis.ps1 -Model gpt-6-luna -ReasoningEffort max -WhatIf
+
+# 7. Preview the scheduled collection/analysis workflow without deleting files or running collectors/Codex
+.\Invoke-HidsCollectionAndAnalysis.ps1 -WhatIf
 ```

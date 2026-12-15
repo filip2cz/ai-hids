@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>ai-hids</AssemblyName>
+    <RootNamespace>AiHids.Cli</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\AiHids.Core\AiHids.Core.csproj" />
+    <ProjectReference Include="..\AiHids.Collectors\AiHids.Collectors.csproj" />
+    <ProjectReference Include="..\AiHids.Analysis\AiHids.Analysis.csproj" />
+    <ProjectReference Include="..\AiHids.Install\AiHids.Install.csproj" />
+  </ItemGroup>
+</Project>

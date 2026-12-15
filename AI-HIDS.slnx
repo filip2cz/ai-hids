@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/AiHids.Core/AiHids.Core.csproj" />
+    <Project Path="src/AiHids.Collectors/AiHids.Collectors.csproj" />
+    <Project Path="src/AiHids.Analysis/AiHids.Analysis.csproj" />
+    <Project Path="src/AiHids.Install/AiHids.Install.csproj" />
+    <Project Path="src/AiHids.Cli/AiHids.Cli.csproj" />
+    <Project Path="src/AiHids.Tray/AiHids.Tray.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/AiHids.Tests/AiHids.Tests.csproj" />
+  </Folder>
+</Solution>

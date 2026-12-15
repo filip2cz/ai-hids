@@ -1,0 +1,17 @@
+# Build artifacts
+bin/
+obj/
+out/
+dist/
+TestResults/
+*.user
+*.suo
+.vs/
+
+# Bundled runtime / vendor binaries (populated by scripts/bundle-codex.ps1)
+vendor/
+
+# Local test/runtime data
+.ai-hids-local/
+*.log
+*.zip

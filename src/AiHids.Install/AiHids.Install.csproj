@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>AiHids.Install</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\AiHids.Core\AiHids.Core.csproj" />
+    <ProjectReference Include="..\AiHids.Analysis\AiHids.Analysis.csproj" />
+  </ItemGroup>
+</Project>

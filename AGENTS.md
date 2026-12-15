@@ -47,7 +47,7 @@ All PowerShell scripts in this repository follow these conventions:
 - **Enum & CIM serialization**: `ConvertTo-Json` serializes .NET enums as integers (`3`) rather than names (`"Ready"`). Convert enums explicitly with `.ToString()`. On ScheduledTasks CIM objects, `CimInstanceProperties` stores raw integers while PowerShell ETS (`$obj.PSObject.Properties[$name].Value`) provides typed enum names—except for newer unmapped values (e.g., `Compatibility = 6`) where ETS returns `$null`, so preserve the raw CIM value as fallback.
 - **Explicit `-Depth` on `ConvertTo-Json`**: PS 5.1 defaults to `-Depth 2`. Use `-Depth 5` (`Export-Services.ps1`, `Export-Processes.ps1`) and `-Depth 10` (`Export-ScheduledTasks.ps1`).
 - **Idempotent `Add-Type`**: Check `if (-not ([System.Management.Automation.PSTypeName]'...').Type)` before calling `Add-Type` so scripts can be invoked multiple times within the same PowerShell session.
-- **UTF-8 stdin piping to native executables**: PowerShell 5.1 defaults `$OutputEncoding` to US-ASCII on unconfigured systems; always set `$OutputEncoding = [System.Text.UTF8Encoding]::new($false)` inside `try/finally` when piping Czech UTF-8 text to native CLI tools like `codex` (`Invoke-CodexAnalysis.ps1`).
+- **UTF-8 stdin piping to native executables**: PowerShell 5.1 defaults `$OutputEncoding` to US-ASCII on unconfigured systems; always set `$OutputEncoding = [System.Text.UTF8Encoding]::new($false)` inside `try/finally` when piping Czech UTF-8 text to native CLI tools like `codex` (`Invoke-CodexAnalysis.ps1`). When capturing `2>&1` from native binaries that write status banners to stderr (such as `codex exec`), temporarily set `$ErrorActionPreference = 'Continue'` inside `try/finally` so `NativeCommandError` records do not abort execution prematurely.
 
 ---
 
@@ -263,11 +263,13 @@ Runs the installed `codex` CLI (`codex exec`) over existing snapshot files in `o
   - `-OutputDir` (defaults to `<repo-root>\output`): directory containing existing snapshot files to analyze; fails fast if missing or empty.
   - `-PromptFile` (defaults to `<repo-root>\prompt.txt`): prompt template read as UTF-8.
   - `-CodexPath` (optional): explicit path to `codex` executable; otherwise resolved by `Resolve-CodexExecutable` via `PATH` (`Get-Command codex`) and common fallback paths (`%USERPROFILE%\scoop\shims\codex.exe`, `%ProgramData%\scoop\shims\codex.exe`, `%APPDATA%\npm\codex.cmd`, `C:\Users\*\scoop\shims\codex.exe`) so execution works even under a different background admin user.
-  - `-Model` (optional): passes `--model <Model>`.
+  - `-Model` (optional): passes `--model <Model>`. Validated against `codex debug models` when available.
+  - `-ReasoningEffort` (optional, alias `-Effort`): passes `-c model_reasoning_effort=<Effort>` (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`, checked against the model's `supported_reasoning_levels`). Note: kept as plain `[string]` rather than `[ValidateSet]` so invalid values can trigger `Show-AlertPopup.ps1` inside the script body instead of failing during PowerShell parameter binding.
   - `-ReportFile` (optional): passes `--output-last-message <ReportFile>`.
 - **Key helpers & execution flow**:
-  - `Resolve-CodexExecutable`, `New-CombinedPrompt`: combines `prompt.txt` with a manifest of all existing files in `$OutputDir` (full paths and sizes) plus guidance that `/output/*` is gitignored and `.jsonl` files must be streamed/filtered rather than loaded whole.
-  - Pipes the combined UTF-8 prompt to `codex exec --cd <repo-root> --sandbox danger-full-access --skip-git-repo-check ... -` via stdin (avoiding Windows command-line length limits and allowing Codex to inspect large `output/` files and invoke `Show-AlertPopup.ps1` across sessions).
+  - `Resolve-CodexExecutable`, `Get-ConfiguredDefaultModel`, `Get-CodexModelCatalog`, `Resolve-ValidatedModelSettings`, `Send-FailureAlert`, `New-CombinedPrompt`.
+  - Pre-flight validates explicit `-Model` and `-ReasoningEffort` using `codex debug models` (falling back to `config.toml`'s default `model` when only `-ReasoningEffort` is given). If validation fails—or if `codex exec` exits non-zero at runtime—`Send-FailureAlert` immediately triggers `Show-AlertPopup.ps1` (with `msg.exe *` fallback) before throwing.
+  - Pipes the combined UTF-8 prompt to `codex exec --cd <repo-root> --sandbox danger-full-access -c approval_policy=never --skip-git-repo-check ... -` via stdin (avoiding Windows command-line length limits, preventing non-interactive approval rejections, and allowing Codex to inspect large `output/` files and invoke `Show-AlertPopup.ps1` across sessions).
 
 ### 6. `Show-AlertPopup.ps1`
 
@@ -324,6 +326,6 @@ $procJson.TotalCount
 .\Show-AlertPopup.ps1 -Message 'Verification dry run' -WhatIf
 [System.Runtime.InteropServices.Marshal]::PrelinkAll([AiHids.SessionPopup])
 
-# 6. Test Invoke-CodexAnalysis.ps1 CLI resolution and argument/stdin assembly (-WhatIf avoids live API run)
-.\Invoke-CodexAnalysis.ps1 -WhatIf
+# 6. Test Invoke-CodexAnalysis.ps1 CLI resolution, model/reasoning validation, and failure alerting (-WhatIf avoids live API run and modal popup)
+.\Invoke-CodexAnalysis.ps1 -Model gpt-6-luna -ReasoningEffort max -WhatIf
 ```

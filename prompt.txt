@@ -1,0 +1,11 @@
+Dostal jsi výpis služeb, běžících procesů, scheduleru a registrů z Windows systému. Zkontroluj, jestli nerozpoznáš jakýkoliv škodlivý software, malware nebo virus.
+Pokud ne, nic nedělej, jen odpověz "kontrola proběhla úspěšně" a verzi modelu, jakou jsi.
+Pokud nějaký nalezneš, vyhoď uživateli celosystémové vyskakovací okno spuštěním přiloženého skriptu `Show-AlertPopup.ps1` (odešle dialog do všech aktivních uživatelských relací přes Win32 `WTSSendMessage` s fallbackem na `msg.exe`, takže se zobrazí aktuálně přihlášenému uživateli i tehdy, když běžíš na pozadí pod jiným administrátorským účtem):
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Show-AlertPopup.ps1 -Severity Error -Title "ai-hids: Podezřelá aktivita" -Message "<stručný popis nálezu, cesty k souborům, PID, názvy služeb/úloh/klíčů>"
+```
+Pokud by spuštění `Show-AlertPopup.ps1` selhalo, použij jako zálohu vestavěný příkaz:
+```cmd
+msg.exe * /TIME:0 "ai-hids: <stručný popis nálezu>"
+```
+Nakonec vždy vypiš přehledné shrnutí zjištěných hrozeb a důkazů do své odpovědi.

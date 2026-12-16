@@ -11,9 +11,14 @@
 .NOTES
     Intended for an elevated Administrator account. Use -WhatIf to preview the
     workflow without deleting files, collecting data, or starting Codex.
+    Console output is written to log.txt beside this script on each run.
+    Pass -Debug or --debug to leave output on the console instead.
 #>
 [CmdletBinding(SupportsShouldProcess = $true)]
-param()
+param(
+    [Parameter(ValueFromRemainingArguments = $true)]
+    [string[]]$RemainingArguments
+)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -39,6 +44,25 @@ $expectedExports = @(
     'registry_*.jsonl'
     'processes_*.json'
 )
+$logFile = Join-Path -Path $repoRoot -ChildPath 'log.txt'
+$debugMode = $PSBoundParameters.ContainsKey('Debug') -and [bool]$PSBoundParameters['Debug']
+
+if ($null -ne $RemainingArguments) {
+    foreach ($argument in $RemainingArguments) {
+        if ($argument -eq '--debug') {
+            $debugMode = $true
+        }
+        else {
+            throw "Unknown argument '$argument'. Supported arguments are -Debug and --debug."
+        }
+    }
+}
+
+$transcriptStarted = $false
+if (-not $debugMode) {
+    Start-Transcript -Path $logFile -Force | Out-Null
+    $transcriptStarted = $true
+}
 
 function Clear-OutputDirectoryContents {
     param([string]$DirectoryPath)
@@ -106,4 +130,9 @@ try {
 catch {
     [Console]::Error.WriteLine("ai-hids collection/analysis failed: $($_.Exception.Message)")
     exit 1
+}
+finally {
+    if ($transcriptStarted) {
+        Stop-Transcript | Out-Null
+    }
 }

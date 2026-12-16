@@ -3,7 +3,7 @@
     Clears output/, creates all HIDS snapshots, then runs Codex analysis.
 
 .DESCRIPTION
-    Runs the four collectors in sequence and invokes Invoke-CodexAnalysis.ps1
+    Runs the five collectors in sequence and invokes Invoke-CodexAnalysis.ps1
     after all snapshots have been created. All paths are resolved from this
     script's location so the script can be run by Task Scheduler from any
     working directory.
@@ -37,12 +37,14 @@ $collectorNames = @(
     'Export-ScheduledTasks.ps1'
     'Export-Registry.ps1'
     'Export-Processes.ps1'
+    'Export-SystemLog.ps1'
 )
 $expectedExports = @(
     'services_*.json'
     'tasks_*.json'
     'registry_*.jsonl'
     'processes_*.json'
+    'systemlog_*.json'
 )
 $logFile = Join-Path -Path $repoRoot -ChildPath 'log.txt'
 $debugMode = $PSBoundParameters.ContainsKey('Debug') -and [bool]$PSBoundParameters['Debug']

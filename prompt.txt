@@ -1,4 +1,4 @@
-Dostal jsi výpis služeb, běžících procesů, scheduleru a registrů z Windows systému. Zkontroluj, jestli nerozpoznáš jakýkoliv škodlivý software, malware nebo virus.
+Dostal jsi výpis služeb, běžících procesů, úloh Plánovače úloh, registrů a událostí z protokolu Windows System za posledních sedm dní. Zkontroluj, jestli nerozpoznáš jakýkoliv škodlivý software, malware nebo virus. Při analýze událostí využij čas, zdroj, ID události, zprávu i úplné XML záznamu.
 Pokud ne, nic nedělej, jen odpověz "kontrola proběhla úspěšně" a verzi modelu, jakou jsi.
 Pokud nějaký nalezneš, vyhoď uživateli celosystémové vyskakovací okno spuštěním přiloženého skriptu `Show-AlertPopup.ps1` (odešle dialog do všech aktivních uživatelských relací přes Win32 `WTSSendMessage` s fallbackem na `msg.exe`, takže se zobrazí aktuálně přihlášenému uživateli i tehdy, když běžíš na pozadí pod jiným administrátorským účtem):
 ```powershell

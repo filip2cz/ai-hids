@@ -4,7 +4,17 @@ HIDS security tool with ai detection
 ## Why?
 AI is bad in lot of things, but it is really good in analysis of extensive data, for example system logs, which is exactly what is going on here.
 
-## Install as a scheduled task on Windows
+## One-time run on Windows
+
+To run a collection and analysis once, open PowerShell as Administrator and run the main script:
+
+```powershell
+& "C:\ai-hids\Invoke-HidsCollectionAndAnalysis.ps1"
+```
+
+Replace `C:\ai-hids` with the folder where you cloned the repository. The script collects the snapshots and starts Codex analysis.
+
+## Manual install
 
 The scheduled task collects host snapshots, including the complete Windows System event log for the previous seven days, and submits them to the Codex CLI for analysis. Set it up under an Administrator account that can access the system data and has Codex installed and authenticated.
 
